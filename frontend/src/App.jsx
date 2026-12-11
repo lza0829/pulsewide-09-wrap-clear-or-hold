@@ -15,6 +15,7 @@ async function api(path, opts) {
 const NAV = [
   ["/", "脉册开场"],
   ["/period", "周期刻度"],
+  ["/wrap", "回绕去留"],
   ["/duty", "占空对照"],
   ["/edges", "高低边沿"],
   ["/dead", "死区空隙"],
@@ -141,6 +142,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Page title="脉册开场" path="/api/catalog" />} />
             <Route path="/period" element={<Page title="周期刻度" path="/api/period" />} />
+            <Route path="/wrap" element={<Page title="回绕去留" path="/api/wrap" method="POST" runLabel="跑回绕对拍" />} />
             <Route path="/duty" element={<Page title="占空对照" path="/api/duty" method="POST" runLabel="跑占空" />} />
             <Route path="/edges" element={<Page title="高低边沿" path="/api/edges" />} />
             <Route path="/dead" element={<Page title="死区空隙" path="/api/dead" method="POST" runLabel="跑死区" />} />

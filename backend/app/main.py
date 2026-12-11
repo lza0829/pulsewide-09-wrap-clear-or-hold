@@ -55,6 +55,11 @@ def api_period():
     return ui_only(suite.period_view())
 
 
+@app.post("/api/wrap")
+def api_wrap():
+    return ui_only(suite.run_wrap_view())
+
+
 @app.post("/api/duty")
 def api_duty():
     return ui_only(suite.run_duty())

@@ -3,7 +3,9 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from harness import duty_table, dual_slot, synth_parse, wave_parse
+from harness import duty_table, dual_slot, synth_parse, wave_parse, wrap_check
+from harness import policy_switch
+from harness.tool_env import tool_env
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / "data" / "runs"
@@ -48,6 +50,7 @@ def _run(script: str) -> tuple[bool, str]:
         capture_output=True,
         text=True,
         timeout=180,
+        env=tool_env(),
     )
     text = ((proc.stdout or "") + chr(10) + (proc.stderr or "")).strip()
     return proc.returncode == 0, text
@@ -93,30 +96,71 @@ def catalog_view() -> dict:
 
 
 def period_view() -> dict:
+    policy = policy_switch.current_policy()
+    cross = wrap_check.cross_check_status()
+    rows = [["回绕", "期末回到起点"]]
+    # 回绕标记与占空对照的下一圈开场高拍必须出自同一口径
+    for name, label in wrap_check.LANDINGS:
+        rows.append([
+            f"回绕·{label}",
+            f"下一圈开场高拍 {wrap_check.expected_open(policy, name)}（口径 {policy}）",
+        ])
+    rows.append(["使能", "关掉则停在原地"])
+    if wrap_check.WRAP_LOG.exists() and not cross["stale"]:
+        probe = (
+            "波形对拍一致，回绕标记与开场高拍同口径"
+            if cross["ok"]
+            else "回绕标记与占空开场高拍脱节"
+        )
+        ok = cross["ok"]
+    else:
+        probe = "回绕波形尚未按当前口径对拍，去回绕去留页跑一次"
+        ok = True
     return {
         "title": "周期刻度",
-        "summary": "一圈从零数到期末再回绕",
+        "summary": f"一圈从零数到期末再回绕；回绕口径：{cross['label']}",
         "lines": [
             "周期长度决定高低轮换的一圈有多长。",
-            "改周期听边由策略空桩决定，题面不点名路径。",
+            f"当前回绕去留口径为 {policy}，占空对照的开场高拍与本页同口径。",
+            probe,
         ],
         "table": {
             "headers": ["刻度", "对外观感"],
-            "rows": [["回绕", "期末回到起点"], ["使能", "关掉则停在原地"]],
+            "rows": rows,
         },
-        "ok": True,
+        "ok": ok,
     }
+
+
+def run_wrap_view() -> dict:
+    view = wrap_check.wrap_view()
+    # 与周期刻度页共用同一份口径状态，两页必须同时绿
+    cross = wrap_check.cross_check_status()
+    view["ok"] = bool(view["ok"] and cross["ok"])
+    return view
 
 
 def run_duty() -> dict:
     ok, log = _run("run_duty.sh")
+    cross = wrap_check.cross_check_status()
+    # 回绕夹具按当前口径跑过之后，占空对照的下一圈开场高拍必须与回绕标记同口径；
+    # 尚未对拍或口径切换后的陈旧日志不拦车，只作提示
+    wrap_gate = True
+    if wrap_check.WRAP_LOG.exists() and not cross["stale"]:
+        wrap_gate = cross["ok"]
+        ok = ok and wrap_gate
+    gate_line = (
+        "下一圈开场高拍与回绕标记同口径"
+        if wrap_gate
+        else "下一圈开场高拍与回绕标记脱节"
+    )
     return {
         "title": "占空对照",
         "summary": "占空夹具已跑通" if ok else "占空对照未过",
         "lines": _clean_lines(
             log,
             ["高电平拍数已与设定对上"] if ok else ["占空高拍数未对上设定"],
-        ),
+        ) + [gate_line],
         "table": {"headers": ["设定", "说明"], "rows": duty_table.duty_rows()},
         "ok": ok,
     }
@@ -235,20 +279,27 @@ def run_synth() -> dict:
 
 
 def run_suite() -> dict:
+    ok_w = wrap_check.wrap_view()
     ok_c, _log_c = _run("run_conj.sh")
     ok_h, _log_h = _run("run_hooks.sh")
-    ok = ok_c and ok_h
+    cross = wrap_check.cross_check_status()
+    ok = bool(ok_w["ok"]) and ok_c and ok_h and cross["ok"]
     return {
         "title": "终局并读",
-        "summary": "仿真与综合合取已过，钩子激励已核" if ok else "终局并读未齐",
+        "summary": "回绕口径、仿真与综合合取、钩子激励全部同口径通过" if ok else "终局并读未齐",
         "lines": [
+            f"回绕去留口径 {cross['policy']}：{'同口径贯通' if cross['ok'] else '存在脱节'}",
             "波形与综合合取已齐" if ok_c else "波形与综合合取未齐",
             "中途与旁路钩子已核" if ok_h else "中途与旁路钩子未核",
+            "冷启动交付无挂账，开场灯紧贴同一口径"
+            if wrap_check.parse_wrap_log().get("cold_start", {}).get("open_duty") == 6
+            else "冷启动交付未核",
             wave_parse.sim_banner(),
         ],
         "table": {
             "headers": ["项", "结果"],
             "rows": [
+                ["回绕待生效去留", "通过" if ok_w["ok"] else "失败"],
                 ["波形与综合合取", "通过" if ok_c else "失败"],
                 ["中途与旁路钩子", "通过" if ok_h else "失败"],
                 ["波形条幅", wave_parse.sim_banner()],

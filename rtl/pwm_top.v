@@ -28,16 +28,21 @@ module pwm_top (
     wire       raw_high;
     wire       out_high;
     wire       out_low;
-
-    mid_reload u_mid (
-        .clk(clk), .rst_n(rst_n), .load_pulse(load_pulse),
-        .period_in(period_cfg), .duty_in(duty_cfg),
-        .period_live(period_live), .duty_live(duty_live)
-    );
+    wire       mid_pending;
+    wire [7:0] period_pending;
+    wire [7:0] duty_pending;
 
     period_counter u_cnt (
         .clk(clk), .rst_n(rst_n), .enable(enable),
         .period(period_live), .count(count), .wrap(wrap)
+    );
+
+    mid_reload u_mid (
+        .clk(clk), .rst_n(rst_n), .load_pulse(load_pulse),
+        .period_in(period_cfg), .duty_in(duty_cfg), .wrap(wrap),
+        .period_live(period_live), .duty_live(duty_live),
+        .pending(mid_pending),
+        .period_pending(period_pending), .duty_pending(duty_pending)
     );
 
     duty_compare u_duty (

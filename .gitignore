@@ -1,0 +1,12 @@
+# 仿真/综合运行产物与按口径生成的宏头，均由脚本现场生成
+data/runs/*
+!data/runs/.gitkeep
+data/rtl_gen/
+
+# 前端依赖与构建产物
+frontend/node_modules/
+frontend/dist/
+
+# Python 缓存
+__pycache__/
+*.pyc
